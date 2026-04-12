@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CampusEvents — Discover Campus Life</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- NAV -->
+<nav class="nav">
+  <div class="container nav__inner">
+    <a href="index.html" class="nav__logo">Campus<span>Events</span></a>
+    <ul class="nav__links">
+      <li><a href="index.html" class="active">Browse</a></li>
+      <li><a href="dashboard.html" id="nav-dashboard" class="hidden">Dashboard</a></li>
+      <li><a href="create-event.html" id="nav-create" class="hidden">Create Event</a></li>
+    </ul>
+    <div class="nav__actions" id="nav-actions">
+      <a href="login.html" class="btn btn--ghost btn--sm">Sign In</a>
+      <a href="register.html" class="btn btn--primary btn--sm">Join Free</a>
+    </div>
+    <div class="nav__actions hidden" id="nav-user-actions">
+      <a href="dashboard.html" class="btn btn--ghost btn--sm">Dashboard</a>
+      <button class="btn btn--primary btn--sm" id="nav-logout">Sign Out</button>
+    </div>
+  </div>
+</nav>
+
+<!-- HERO -->
+<section class="hero">
+  <div class="hero__bg-text parallax-layer" data-parallax-speed="0.18">Events</div>
+  <div class="container">
+    <div class="hero__tag">Your Campus, Your Scene</div>
+    <h1 class="hero__title">Discover <em>Unforgettable</em> Campus Events</h1>
+    <p class="hero__subtitle">From hackathons to open mics — find every event happening on campus and never miss the moment again.</p>
+    <div class="hero__actions">
+      <a href="register.html" class="btn btn--primary btn--lg">Get Started Free</a>
+      <a href="#events" class="btn btn--ghost btn--lg">Browse Events ↓</a>
+    </div>
+    <div class="hero__stats">
+      <div>
+        <div class="hero__stat-num" id="stat-events">—</div>
+        <div class="hero__stat-label">Active Events</div>
+      </div>
+      <div>
+        <div class="hero__stat-num" id="stat-students">—</div>
+        <div class="hero__stat-label">Students</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- FILTER BAR -->
+<div class="filter-bar reveal-on-scroll" id="events">
+  <div class="container filter-bar__inner">
+    <div class="filter-bar__search">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input type="text" placeholder="Search events…" id="search-input">
+    </div>
+    <button class="filter-chip active" data-filter="all">All</button>
+    <button class="filter-chip" data-filter="upcoming">Upcoming</button>
+    <button class="filter-chip" data-filter="today">Today</button>
+  </div>
+</div>
+
+<!-- EVENTS SECTION -->
+<section class="section reveal-on-scroll">
+  <div class="container">
+    <div class="section__header">
+      <div>
+        <div class="section__eyebrow">Latest Happenings</div>
+        <h2 class="section__title">All Events</h2>
+      </div>
+    </div>
+    <div id="events-grid" class="events-grid">
+      <div class="page-loader"><div class="spinner"></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer>
+  <div class="container footer__inner">
+    <div class="footer__logo">Campus<span>Events</span></div>
+    <div class="footer__copy">© 2025 CampusEvents. All rights reserved.</div>
+  </div>
+</footer>
+
+<div id="toast-container"></div>
+
+<script src="config.js"></script>
+<script src="script.js"></script>
+<script>
+(async () => {
+  await CE.init();
+  CE.initScrollEffects();
+
+  // Nav state
+  if (CE.currentUser) {
+    document.getElementById('nav-actions').classList.add('hidden');
+    document.getElementById('nav-user-actions').classList.remove('hidden');
+    document.getElementById('nav-dashboard').classList.remove('hidden');
+    const profile = await CE.getProfile(CE.currentUser.id);
+    if (profile && (profile.role === 'organizer' || profile.role === 'admin')) {
+      document.getElementById('nav-create').classList.remove('hidden');
+    }
+  }
+  document.getElementById('nav-logout')?.addEventListener('click', () => CE.logout());
+
+  // Load stats
+  async function loadStats() {
+    const { count: evCount } = await CE.db.from('events').select('*', { count: 'exact', head: true }).eq('status','approved');
+    const { count: uCount } = await CE.db.from('profiles').select('*', { count: 'exact', head: true });
+    document.getElementById('stat-events').textContent = evCount ?? '—';
+    document.getElementById('stat-students').textContent = uCount ?? '—';
+  }
+  loadStats();
+
+  // Load events
+  let allEvents = [];
+  async function loadEvents() {
+    const grid = document.getElementById('events-grid');
+    grid.innerHTML = '<div class="page-loader"><div class="spinner"></div></div>';
+    const { data, error } = await CE.db.from('events').select('*').eq('status','approved').order('starts_at', { ascending: true });
+    if (error) { grid.innerHTML = CE.emptyState('!','Error loading events', error.message); return; }
+    allEvents = data || [];
+    renderEvents(allEvents);
+  }
+
+  function renderEvents(list) {
+    const grid = document.getElementById('events-grid');
+    if (!list.length) { grid.innerHTML = CE.emptyState('CAL','No events yet','Check back soon for upcoming campus events.'); return; }
+    grid.innerHTML = list.map(e => CE.eventCard(e)).join('');
+    grid.querySelectorAll('.event-card').forEach(card => {
+      card.addEventListener('click', () => { window.location.href = 'event.html?id=' + card.dataset.id; });
+    });
+  }
+
+  // Search & filter
+  let activeFilter = 'all';
+  document.getElementById('search-input').addEventListener('input', applyFilters);
+  document.querySelectorAll('.filter-chip').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.filter-chip').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      activeFilter = btn.dataset.filter;
+      applyFilters();
+    });
+  });
+
+  function applyFilters() {
+    const q = document.getElementById('search-input').value.toLowerCase();
+    const now = new Date();
+    const todayStr = now.toDateString();
+    let list = allEvents.filter(e => {
+      const matchQ = !q || e.title.toLowerCase().includes(q) || (e.description||'').toLowerCase().includes(q) || (e.venue||e.location||'').toLowerCase().includes(q);
+      const starts = new Date(e.starts_at);
+      const matchF = activeFilter === 'all' ? true : activeFilter === 'upcoming' ? starts >= now : starts.toDateString() === todayStr;
+      return matchQ && matchF;
+    });
+    renderEvents(list);
+  }
+
+  loadEvents();
+})();
+</script>
+</body>
+</html>
